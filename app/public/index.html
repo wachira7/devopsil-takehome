@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notes</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+    form { display: grid; gap: .5rem; margin-bottom: 1.5rem; }
+    input, textarea, button { font: inherit; padding: .5rem; }
+    li { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid #ddd; }
+    small { color: #666; }
+    #error { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>Notes</h1>
+  <form id="new-note">
+    <input name="title" placeholder="Title" maxlength="200" required>
+    <textarea name="body" placeholder="Body (optional)" rows="3"></textarea>
+    <button>Add note</button>
+    <p id="error"></p>
+  </form>
+  <ul id="notes"></ul>
+
+  <script>
+    // Thin client over the same JSON API that curl uses: /notes
+    const list = document.getElementById('notes');
+    const errorBox = document.getElementById('error');
+
+    async function load() {
+      const notes = await (await fetch('/notes')).json();
+      list.replaceChildren(...notes.map(render));
+    }
+
+    // Built with textContent, never innerHTML, so a note containing <script>
+    // is shown as text instead of being executed (prevents stored XSS).
+    function render(note) {
+      const li = document.createElement('li');
+      const text = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = note.title;
+      const body = document.createElement('div');
+      body.textContent = note.body;
+      const when = document.createElement('small');
+      when.textContent = new Date(note.created_at).toLocaleString();
+      text.append(title, body, when);
+
+      const del = document.createElement('button');
+      del.textContent = 'Delete';
+      del.onclick = async () => { await fetch(`/notes/${note.id}`, { method: 'DELETE' }); load(); };
+
+      li.append(text, del);
+      return li;
+    }
+
+    document.getElementById('new-note').onsubmit = async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const res = await fetch('/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: form.title.value, body: form.body.value }),
+      });
+      if (!res.ok) { errorBox.textContent = (await res.json()).error; return; }
+      errorBox.textContent = '';
+      form.reset();
+      load();
+    };
+
+    load();
+  </script>
+</body>
+</html>

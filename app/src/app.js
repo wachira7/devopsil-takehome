@@ -1,3 +1,4 @@
+const path = require('node:path');
 const express = require('express');
 const { notesRouter } = require('./routes/notes');
 
@@ -7,9 +8,8 @@ function createApp(pool) {
   app.disable('x-powered-by'); // don't advertise the framework in response headers
   app.use(express.json({ limit: '100kb' }));
 
-  app.get('/', (_req, res) => {
-    res.json({ service: 'notes-api', endpoints: ['/notes', '/healthz', '/readyz'] });
-  });
+  // Serves public/index.html at "/": a static page that calls the JSON API.
+  app.use(express.static(path.join(__dirname, '..', 'public')));
 
   // Liveness: the process is up and serving HTTP.
   app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));

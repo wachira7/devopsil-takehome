@@ -19,6 +19,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
 COPY db ./db
+COPY public ./public
 
 # The official image ships a non-root "node" user (uid 1000); run as that.
 USER node

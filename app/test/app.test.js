@@ -61,3 +61,9 @@ test('database errors return a generic 500 without leaking details', async () =>
     console.error = original;
   }
 });
+
+test('GET / serves the HTML frontend', async () => {
+  const res = await request(createApp(fakePool())).get('/');
+  assert.equal(res.status, 200);
+  assert.match(res.headers['content-type'], /text\/html/);
+});
