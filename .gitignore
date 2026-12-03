@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Secrets and local environment — never commit these
+.env
+*.pem
+*.key
+id_rsa*
+
+# Terraform state and variable files can contain secrets and resource IDs
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# OS / editor noise
+.DS_Store
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
