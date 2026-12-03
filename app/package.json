@@ -1,0 +1,21 @@
+{
+  "name": "notes-api",
+  "version": "1.0.0",
+  "description": "Minimal notes API (Express + PostgreSQL) for the DevOps take-home",
+  "main": "src/server.js",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.1.0"
+  }
+}
