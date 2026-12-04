@@ -37,6 +37,13 @@ resource "aws_instance" "web" {
 
   tags = { Name = "${var.project}-web" }
 
+  # The SSM parameter always points at Canonical's newest image. Without this,
+  # every new Ubuntu release would make `terraform plan` replace the instance
+  # (wiping what's deployed on it). Patching happens via apt instead.
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
   # Without a route to the internet gateway, cloud-init cannot download packages on first boot.
   depends_on = [aws_route_table_association.public]
 }
