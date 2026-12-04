@@ -52,7 +52,7 @@ app/
 - I picked Express because it is familiar and lightweight, which makes it much easier to explain and defend every line of code in a review.
 - For the database, I went with Postgres because the data is structured and relational, and it offers great reliability.
 - Developed a tracker excel plan to track the tasks.
-- AI drafted the plan and you edited it; it is a Google Sheet. 
+- Developed a Google Sheet tracker to plan the project. AI drafted the initial plan and I edited it to fit the tasks. 
 - Ensured gitguardian is active to ensure no secrets, or passwords or any other sensitive information is pushed.
 - I asked myself whether an API alone truly felt like a complete 'web application', so I asked AI to add a minimal HTML page so anyone can test 
   and interact with it directly in a browser.
@@ -62,7 +62,7 @@ app/
 
 - Coming up with a database schema from scratch felt uncertain at first, so AI generated the initial single-table schema and I reviewed it to make sure the columns and constraints fit the app
 - At first I expected deleting row id 1 to free up that ID for the next record, then I realised Postgres sequences strictly increment forward and never reuse deleted IDs to preserve data integrity (a general rule in relational databases to avoid ID collisions, even though this app has no foreign keys). AI helped me reason this out.
-- Test script (node --test test/) initially ran 0 tests and still exited cleanly. Catching that by running npm test before committing taught me to always verify the actual test count instead of just trusting a green pass.
+- The test script (node --test test/) initially failed with pass 0, fail 1 because Node couldn't find the test files under that path. Running npm test before committing caught the broken script right away and taught me to always run the test suite locally before pushing changes.
 
 
 ## AI use
