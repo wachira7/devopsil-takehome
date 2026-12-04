@@ -13,6 +13,8 @@ id_rsa*
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+tfplan
+*.tfplan
 crash.log
 
 # OS / editor noise
