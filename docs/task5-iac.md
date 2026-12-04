@@ -1,0 +1,58 @@
+# Task 5 — Infrastructure as Code (Terraform)
+
+## Resources
+
+All in [infra/](../infra/), 13 resources:
+
+| File | Resources |
+|---|---|
+| [versions.tf](../infra/versions.tf) | AWS provider `~> 6.0`, default tags on everything |
+| [variables.tf](../infra/variables.tf) | Inputs; `ssh_allowed_cidr` validated (never `0.0.0.0/0`) |
+| [network.tf](../infra/network.tf) | VPC `10.0.0.0/16`, public subnet `10.0.1.0/24`, internet gateway, route table + association |
+| [security.tf](../infra/security.tf) | Security group + 2 ingress / 2 egress rules |
+| [compute.tf](../infra/compute.tf) | Key pair, EC2 instance, Elastic IP |
+| [outputs.tf](../infra/outputs.tf) | IP, URL, SSH command |
+
+## Dependencies
+
+Most ordering is implicit: Terraform builds the graph from references
+(e.g. subnet → `aws_vpc.main.id`, instance → subnet + security group + key pair).
+Two dependencies are not visible through references, so they are explicit:
+
+- `aws_instance.web` `depends_on` the route table association, so the subnet has a route
+  to the internet before first boot (cloud-init needs it to download packages).
+- `aws_eip.web` `depends_on` the internet gateway (an Elastic IP in a VPC needs one).
+
+```bash
+terraform graph | dot -Tpng > graph.png        # visualise (needs graphviz)
+```
+
+## How to run
+
+```bash
+cd infra
+cp terraform.tfvars.example terraform.tfvars   # set ssh_allowed_cidr
+terraform init                                 # downloads provider (versions locked in .terraform.lock.hcl)
+terraform fmt -check && terraform validate
+terraform plan -out=tfplan                     # review: 13 to add
+terraform apply tfplan
+terraform destroy                              # removes all 13 resources
+```
+
+## State
+
+Local `terraform.tfstate`, gitignored (along with `*.tfvars` and plan files). Suitable for one
+operator and a short-lived environment. For a team, state would go in an S3 backend with
+locking so two people cannot apply at once.
+
+## Approach
+
+_TODO_
+
+## Challenges
+
+_TODO_
+
+## AI use
+
+_TODO_
