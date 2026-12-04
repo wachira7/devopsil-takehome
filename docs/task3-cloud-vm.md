@@ -52,6 +52,20 @@ HTTP 200 with custom page · key SSH OK · password SSH refused · ufw active (2
 ports 3000/5432 closed from the internet · IMDSv1 returns 401 · cloud-init done in 53 s ·
 909 MB RAM + 2 GB swap.
 
+## Screenshots
+
+Landing page served by Nginx from the Elastic IP:
+
+![Landing page](screenshots/task3-landing-page.png)
+
+Security group inbound rules (SSH from one /32 operator IP, HTTP from anywhere; IP partly hidden):
+
+![Security group](screenshots/task3-security-group.png)
+
+On the instance: cloud-init finished without errors, ufw active, SSH hardening in effect:
+
+![SSH checks](screenshots/task3-ssh-checks.png)
+
 ## Approach
 
 _TODO_

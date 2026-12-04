@@ -13,6 +13,15 @@ All in [infra/](../infra/), 13 resources:
 | [compute.tf](../infra/compute.tf) | Key pair, EC2 instance, Elastic IP |
 | [outputs.tf](../infra/outputs.tf) | IP, URL, SSH command |
 
+## Screenshot
+
+VPC resource map: subnet → `devopsil-public-rt` → internet gateway. The second route table
+(`rtb-0d28…`) is the VPC's main route table, created automatically by AWS. It has only the
+local route and no subnets, so any subnet added later without an explicit association is
+private by default.
+
+![VPC resource map](screenshots/task5-vpc-resource-map.png)
+
 ## Dependencies
 
 Most ordering is implicit: Terraform builds the graph from references
