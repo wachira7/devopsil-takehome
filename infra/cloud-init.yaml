@@ -1,0 +1,87 @@
+#cloud-config
+# Runs once, on the instance's first boot. Progress and errors:
+#   /var/log/cloud-init-output.log    and    cloud-init status --long
+
+hostname: devopsil-web
+timezone: Africa/Nairobi
+
+# Apply security updates before anything else is installed.
+package_update: true
+package_upgrade: true
+
+packages:
+  - nginx
+  - ufw
+  - docker.io           # used from Task 6 to run the app container
+  - docker-compose-v2
+
+# t3.micro has 1 GB RAM; swap stops the kernel killing processes once the app
+# and monitoring stack (Task 7) are running.
+swap:
+  filename: /swapfile
+  size: 2G
+
+write_files:
+  # SSH: keys only, no root login. Ubuntu cloud images already disable
+  # passwords; stating it here makes the setting explicit and auditable.
+  - path: /etc/ssh/sshd_config.d/10-hardening.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+
+  # Don't reveal the Nginx version in headers and error pages.
+  - path: /etc/nginx/conf.d/security.conf
+    permissions: "0644"
+    content: |
+      server_tokens off;
+
+  # Custom landing page (Nginx on Ubuntu serves /var/www/html/index.html by default).
+  - path: /var/www/html/index.html
+    permissions: "0644"
+    content: |
+      <!doctype html>
+      <html lang="en">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>DevOps take-home: web server</title>
+        <style>
+          body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+          code { background: #f2f2f2; padding: .1rem .3rem; border-radius: 3px; }
+        </style>
+      </head>
+      <body>
+        <h1>It works: Nginx on AWS EC2</h1>
+        <p>This page was put here automatically on first boot by <strong>cloud-init</strong>.
+           The server, network and firewall were created with <strong>Terraform</strong>.</p>
+        <ul>
+          <li>OS: Ubuntu 24.04 LTS</li>
+          <li>Web server: Nginx</li>
+          <li>Firewall: AWS security group + <code>ufw</code> on the host</li>
+          <li>Address: a static Elastic IP</li>
+        </ul>
+        <p>DevOps Engineer take-home assessment</p>
+      </body>
+      </html>
+
+runcmd:
+  # Host firewall as a second layer behind the security group. Deny incoming
+  # by default, allow only SSH and HTTP. (Note: Docker-published ports bypass
+  # ufw, which is why the app container binds to 127.0.0.1 only.)
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow OpenSSH
+  - ufw allow "Nginx HTTP"
+  - ufw --force enable
+
+  # Lets the ubuntu user run docker without sudo for deployments. This is
+  # root-equivalent, but ubuntu already has passwordless sudo, so no new privilege.
+  - usermod -aG docker ubuntu
+
+  - systemctl enable --now docker
+  - systemctl restart ssh
+  - nginx -t && systemctl reload nginx
+
+final_message: "cloud-init finished after $UPTIME seconds"
