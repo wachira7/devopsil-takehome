@@ -68,12 +68,21 @@ On the instance: cloud-init finished without errors, ufw active, SSH hardening i
 
 ## Approach
 
-_TODO_
+- Instead of creating the VM by hand, I defined the infrastructure in Terraform so the setup is repeatable, reviewable in code, and can be torn down with one destroy command—plus it allowed me to deliver Tasks 3 and 5 together cleanly.
+- Restricted SSH access to my own IP address using a `/32` CIDR block, backed by a variable validation that blocks `0.0.0.0/0` so port 22 can never be accidentally opened to the public internet. Inside the VM, password login is disabled and there is no root login—only key-based authentication works, which stops automated brute force attacks.
+- Using both an AWS security group and host-level `ufw` gives the server defence in depth. The security group drops traffic before the VM ever sees it at the network edge, while `ufw` is a second layer if the security group is misconfigured or gets loosened later.
+- cloud-init automates server bootstrapping on first boot only. It updates and installs required packages, sets up the Nginx landing page, configures a swap file, and installs Docker ready for Task 6 so the instance boots up completely configured without manual SSH steps.
+- Static IP: I attached an Elastic IP so the public address survives stop and start cycles instead of changing every time the instance restarts. Inside the VPC, the VM keeps its private `10.0.1.119` IP for internal routing while mapping to the public `98.85.1.229` Elastic IP externally.
+- I chose `t3.micro` over `t3.small` to keep cost low, and the cloud-init script (written by AI) sets up a swap file to reduce the risk of out-of-memory kills when running the app container and, later, the Task 7 monitoring stack. On the AWS account side, I created a dedicated IAM user (`devopsil-admin`) instead of reusing `terraform-exe` so this project has isolated credentials (in a production setup, I would also scope those permissions down to least privilege rather than using `AdministratorAccess`).
 
 ## Challenges
 
-_TODO_
+- Setting up a brand-new, isolated IAM user specifically for this project instead of reusing old credentials was a new workflow for me, and a good practical habit for keeping projects separated.
+- Frozen SSH terminal: My local SSH terminal stopped echoing what I typed and looked completely frozen even though the server was healthy. Opening a new terminal window and reconnecting fixed it immediately.
+- Weird status values (`-273.1 C` / 1970): Seeing `-273.1 C` and a 1970 date in the system output threw me off at first because I thought something was broken on the VM. Once it was explained, I understood that `-273.1 C` just means a virtual machine has no physical temperature sensor, and 1970 appeared because cloud-init recorded the time before the VM's clock had synced, so it counted from the Unix epoch.
 
 ## AI use
 
-_TODO_
+- AI wrote the initial Terraform configuration files and the cloud-init bootstrap script.
+- I chose `t3.micro` for cost efficiency, deactivated the root access key that was last used 289 days ago for an `sts` call only, and created a separate dedicated IAM user for this project. AI added a 2G swap file in cloud-init to make up for the 1 GB RAM.
+- I personally tested the live site in the browser, verified SSH key-only login, checked `ufw` and `sshd` rules on the VM, and confirmed the resources in the AWS Console and took screenshots.

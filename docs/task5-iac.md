@@ -56,12 +56,22 @@ locking so two people cannot apply at once.
 
 ## Approach
 
-_TODO_
+- I used Terraform because I had used it before (FlixVideo), and its declarative syntax lets me describe the exact end state that was required.
+  Running plan before apply also gives me a safe preview of every change before touching real AWS resources.
+- I kept the VPC simple with one public subnet and no NAT gateway. A NAT gateway costs about $32 a month and is not needed for one VM that is
+  sitting in a public subnet with a public IP, since it routes traffic straight through the Internet Gateway.
+- I kept the Terraform state file local and gitignored because this is a one person, short-lived project where remote state overhead isn't
+  necessary. In a real team, we would use an S3 backend with locking (such as DynamoDB or S3 native locking) to share state safely and prevent concurrent conflicts.
 
 ## Challenges
 
-_TODO_
+- I ran `terraform plan` from the root repository folder instead of the Terraform directory and got "No configuration files", which reminded me  
+  to check my working directory (`cd infra/`) before running CLI commands.
+- The AMI replacement problem: Because the AMI data source resolves to the latest Ubuntu image, a future `terraform apply` would see a newer AMI
+  ID and force-replace (destroy and recreate) the live VM. Even though `terraform plan` showed no changes at the time, AI spotted this hidden risk while explaining the plan output and added `lifecycle { ignore_changes = [ami] }` (commit 6112857), after which I re-ran `terraform plan` to confirm there were no changes.
 
 ## AI use
 
-_TODO_
+- AI wrote all the `.tf` configuration files.
+- AI left Terraform plan files out of `.gitignore` (caught by AI and fixed before committing) and initially omitted `ignore_changes = [ami]` on 
+  the EC2 instance (caught by AI after the VM was already live, then fixed and verified with `terraform plan`).
