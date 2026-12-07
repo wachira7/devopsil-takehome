@@ -14,3 +14,8 @@ output "ssh_command" {
 output "instance_id" {
   value = aws_instance.web.id
 }
+
+output "files_bucket" {
+  description = "Private S3 bucket for Task 4"
+  value       = aws_s3_bucket.files.bucket
+}
