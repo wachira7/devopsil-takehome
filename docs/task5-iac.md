@@ -2,16 +2,22 @@
 
 ## Resources
 
-All in [infra/](../infra/), 13 resources:
+All in [infra/](../infra/). Task 5 itself is 13 resources (network, security, compute). The
+same configuration later grew to 33, adding the storage for [Task 4](task4-storage.md) and the
+pipeline access for [Task 6](task6-cicd.md):
 
-| File | Resources |
-|---|---|
-| [versions.tf](../infra/versions.tf) | AWS provider `~> 6.0`, default tags on everything |
-| [variables.tf](../infra/variables.tf) | Inputs; `ssh_allowed_cidr` validated (never `0.0.0.0/0`) |
-| [network.tf](../infra/network.tf) | VPC `10.0.0.0/16`, public subnet `10.0.1.0/24`, internet gateway, route table + association |
-| [security.tf](../infra/security.tf) | Security group + 2 ingress / 2 egress rules |
-| [compute.tf](../infra/compute.tf) | Key pair, EC2 instance, Elastic IP |
-| [outputs.tf](../infra/outputs.tf) | IP, URL, SSH command |
+| File | Resources | Task |
+|---|---|---|
+| [versions.tf](../infra/versions.tf) | AWS provider `~> 6.0`, default tags on everything | 5 |
+| [variables.tf](../infra/variables.tf) | Inputs; `ssh_allowed_cidr` validated (never `0.0.0.0/0`) | 5, 6 |
+| [network.tf](../infra/network.tf) | VPC `10.0.0.0/16`, public subnet `10.0.1.0/24`, internet gateway, route table + association | 5 |
+| [security.tf](../infra/security.tf) | Security group + 2 ingress / 2 egress rules | 5 |
+| [compute.tf](../infra/compute.tf) | Key pair, EC2 instance (with instance profile), Elastic IP | 5 |
+| [storage.tf](../infra/storage.tf) | Files bucket + public access block, ownership controls, encryption, versioning, lifecycle, TLS-only policy | 4 |
+| [iam.tf](../infra/iam.tf) | Instance role, instance profile, read-only files policy, deploy-target policy (SSM agent, releases, DB password) | 4, 6 |
+| [artifacts.tf](../infra/artifacts.tf) | Artifacts bucket + public access block, ownership controls, encryption, lifecycle, TLS-only policy | 6 |
+| [ci.tf](../infra/ci.tf) | GitHub OIDC provider, deploy role + policy | 6 |
+| [outputs.tf](../infra/outputs.tf) | IP, URL, SSH command, instance ID, bucket names, deploy role ARN | 4, 5, 6 |
 
 ## Screenshot
 
@@ -26,11 +32,19 @@ private by default.
 
 Most ordering is implicit: Terraform builds the graph from references
 (e.g. subnet → `aws_vpc.main.id`, instance → subnet + security group + key pair).
-Two dependencies are not visible through references, so they are explicit:
+These dependencies are not visible through references, so they are explicit:
 
 - `aws_instance.web` `depends_on` the route table association, so the subnet has a route
   to the internet before first boot (cloud-init needs it to download packages).
 - `aws_eip.web` `depends_on` the internet gateway (an Elastic IP in a VPC needs one).
+- Each bucket policy `depends_on` its public access block, so a bucket never has a policy
+  before it is locked down (Tasks 4 and 6).
+- The files bucket's lifecycle rule `depends_on` versioning, because rules for old versions
+  need versioning switched on first (Task 4).
+
+Changes made after the first deploy were checked in the plan to be in place, not
+replacements: attaching the instance profile and updating the SSH rule both kept the same
+instance and Elastic IP.
 
 ```bash
 terraform graph | dot -Tpng > graph.png        # visualise (needs graphviz)
@@ -43,9 +57,9 @@ cd infra
 cp terraform.tfvars.example terraform.tfvars   # set ssh_allowed_cidr
 terraform init                                 # downloads provider (versions locked in .terraform.lock.hcl)
 terraform fmt -check && terraform validate
-terraform plan -out=tfplan                     # review: 13 to add
+terraform plan -out=tfplan                     # review: 33 to add on a fresh account
 terraform apply tfplan
-terraform destroy                              # removes all 13 resources
+terraform destroy                              # removes all 33 resources (buckets use force_destroy)
 ```
 
 ## State
