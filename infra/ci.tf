@@ -12,7 +12,9 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 # Trust policy: only workflow runs on the main branch of this one repository
 # may assume the role. Pull requests, other branches and forks get a
-# different "sub" claim and are refused.
+# different "sub" claim and are refused. The claim looks like
+#   repo:wachira7@114536110/devopsil-takehome@1482609430:ref:refs/heads/main
+# (see the variable's description for why it contains numeric IDs).
 data "aws_iam_policy_document" "github_assume" {
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
@@ -31,7 +33,7 @@ data "aws_iam_policy_document" "github_assume" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+      values   = ["${var.github_oidc_subject_prefix}:ref:refs/heads/main"]
     }
   }
 }

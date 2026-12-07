@@ -50,10 +50,15 @@ variable "instance_type" {
   default     = "t3.micro"
 }
 
-variable "github_repo" {
-  description = "GitHub repository (owner/name) allowed to deploy through OIDC"
+variable "github_oidc_subject_prefix" {
+  description = <<-EOT
+    Start of the OIDC "sub" claim GitHub issues for this repository. GitHub uses
+    immutable subjects here: owner and repo names plus their numeric IDs, so a
+    deleted and re-created repo with the same name does not match. Read it with:
+      gh api repos/OWNER/REPO/actions/oidc/customization/sub --jq .sub_claim_prefix
+  EOT
   type        = string
-  default     = "wachira7/devopsil-takehome"
+  default     = "repo:wachira7@114536110/devopsil-takehome@1482609430"
 }
 
 variable "db_password_parameter" {
