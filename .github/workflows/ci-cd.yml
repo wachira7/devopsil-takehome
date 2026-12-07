@@ -1,0 +1,150 @@
+# CI/CD for the notes app.
+#   Every push and pull request:  test
+#   Pushes to main only:          test -> build (image to S3) -> deploy (SSM Run Command on EC2)
+#
+# No AWS keys are stored in GitHub. The build and deploy jobs get temporary
+# credentials through OIDC (see infra/ci.tf); the role only trusts the main
+# branch of this repository.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables),
+# taken from `terraform output` in infra/. None of them is a secret:
+#   AWS_DEPLOY_ROLE_ARN   github_deploy_role_arn
+#   ARTIFACTS_BUCKET      artifacts_bucket
+#   INSTANCE_ID           instance_id
+#   PUBLIC_IP             public_ip
+
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # manual re-run of a deploy from the Actions tab
+
+# Default for every job: read the code, nothing else. Jobs that need more ask for it.
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  DB_PASSWORD_PARAMETER: /devopsil/db_password
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      # Third-party actions are pinned to a full commit SHA, so a moved or
+      # compromised tag cannot change what runs here. The comment is the tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  build:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets the job request an OIDC token for AWS
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build image
+        run: docker build -t "notes-api:${GITHUB_SHA}" app
+
+      # The image is saved as a file and stored in S3 under the commit SHA:
+      # every release is traceable to a commit, and the server runs exactly
+      # the image that passed the tests.
+      - name: Upload release to S3
+        run: |
+          docker save "notes-api:${GITHUB_SHA}" | gzip > image.tar.gz
+          ls -lh image.tar.gz
+          dest="s3://${{ vars.ARTIFACTS_BUCKET }}/releases/${GITHUB_SHA}"
+          aws s3 cp image.tar.gz "$dest/image.tar.gz"
+          aws s3 cp deploy/docker-compose.prod.yml "$dest/docker-compose.prod.yml"
+          aws s3 cp deploy/nginx-site.conf "$dest/nginx-site.conf"
+          aws s3 cp deploy/deploy.sh "$dest/deploy.sh"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    # One deploy at a time; a newer push waits instead of cancelling a deploy halfway.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # SSM Run Command: the SSM agent on the VM keeps an outbound HTTPS
+      # connection to AWS and runs the commands we send. No inbound port is
+      # opened, and SSH stays restricted to the operator's IP.
+      - name: Deploy on EC2 through SSM
+        env:
+          BUCKET: ${{ vars.ARTIFACTS_BUCKET }}
+          INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+        run: |
+          rel="/opt/notes/releases/${GITHUB_SHA}"
+          script=$(cat <<EOF
+          set -euo pipefail
+          export PATH="\$PATH:/snap/bin"
+          command -v aws >/dev/null || snap install aws-cli --classic
+          mkdir -p ${rel}
+          aws s3 cp --region ${AWS_REGION} --recursive s3://${BUCKET}/releases/${GITHUB_SHA}/ ${rel}/
+          bash ${rel}/deploy.sh ${GITHUB_SHA} ${AWS_REGION} ${DB_PASSWORD_PARAMETER}
+          EOF
+          )
+          # The script runs under bash (set -o pipefail is not available in sh).
+          params=$(jq -n --arg s "$script" '{commands: ["bash -c \($s | @sh)"], executionTimeout: ["600"]}')
+
+          command_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy ${GITHUB_SHA::7}" \
+            --parameters "$params" \
+            --query Command.CommandId --output text)
+          echo "SSM command: $command_id"
+
+          # Poll until the command finishes (up to 10 minutes).
+          for _ in $(seq 1 120); do
+            sleep 5
+            status=$(aws ssm get-command-invocation --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Pending|InProgress|Delayed) continue ;; *) break ;; esac
+          done
+
+          echo "----- output from the VM -----"
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text
+          echo "----- errors from the VM -----"
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+            --query StandardErrorContent --output text
+          echo "status: $status"
+          test "$status" = "Success"
+
+      # Check from outside, through Nginx and the security group, the way a user reaches it.
+      - name: Smoke test
+        run: |
+          base="http://${{ vars.PUBLIC_IP }}/app"
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$base/healthz"
+          echo
+          curl -fsS "$base/readyz"
+          echo
