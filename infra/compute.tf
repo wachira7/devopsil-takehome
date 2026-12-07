@@ -15,6 +15,7 @@ resource "aws_instance" "web" {
   subnet_id              = aws_subnet.public.id
   vpc_security_group_ids = [aws_security_group.web.id]
   key_name               = aws_key_pair.operator.key_name
+  iam_instance_profile   = aws_iam_instance_profile.web.name # changed in place, no rebuild
 
   # cloud-init runs this once, on first boot.
   user_data = file("${path.module}/cloud-init.yaml")
