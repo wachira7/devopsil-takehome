@@ -1,0 +1,44 @@
+# Production stack on the EC2 VM. Differs from the local docker-compose.yml:
+#   - no "build:": the image is built once in CI, stored in S3 and loaded here,
+#     so the server runs exactly what was tested;
+#   - IMAGE_TAG and DB_PASSWORD come from /opt/notes/.env, written by deploy.sh
+#     (the password is read from SSM Parameter Store, never stored in Git).
+name: notes
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: notes
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD missing from .env}
+      POSTGRES_DB: notes
+    volumes:
+      - pgdata:/var/lib/postgresql/data # survives redeploys; only "docker compose down -v" deletes it
+    # No "ports:": reachable only from the app on the internal compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notes -d notes"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    image: notes-api:${IMAGE_TAG:?IMAGE_TAG missing from .env}
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: notes
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: notes
+    ports:
+      # Localhost only: Nginx on the host is the public entry point (port 80).
+      # Docker-published ports bypass ufw, so binding to 127.0.0.1 matters.
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
