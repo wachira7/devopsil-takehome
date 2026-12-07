@@ -19,3 +19,13 @@ output "files_bucket" {
   description = "Private S3 bucket for Task 4"
   value       = aws_s3_bucket.files.bucket
 }
+
+output "artifacts_bucket" {
+  description = "Private S3 bucket for CI build artifacts (Task 6)"
+  value       = aws_s3_bucket.artifacts.bucket
+}
+
+output "github_deploy_role_arn" {
+  description = "Role GitHub Actions assumes through OIDC (set as repo variable AWS_DEPLOY_ROLE_ARN)"
+  value       = aws_iam_role.github_deploy.arn
+}

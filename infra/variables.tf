@@ -49,3 +49,15 @@ variable "instance_type" {
   type        = string
   default     = "t3.micro"
 }
+
+variable "github_repo" {
+  description = "GitHub repository (owner/name) allowed to deploy through OIDC"
+  type        = string
+  default     = "wachira7/devopsil-takehome"
+}
+
+variable "db_password_parameter" {
+  description = "Name of the SSM SecureString parameter holding the database password (created by hand, never in Terraform state)"
+  type        = string
+  default     = "/devopsil/db_password"
+}
