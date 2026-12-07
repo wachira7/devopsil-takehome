@@ -29,8 +29,10 @@ start_stack() {
 
 # Wait up to 60 s for /readyz, which only answers 200 once the app can reach the database.
 wait_ready() {
+  log "waiting up to 60 s for /readyz"
   for _ in $(seq 1 30); do
-    if curl -fsS -o /dev/null http://127.0.0.1:3000/readyz; then return 0; fi
+    # -s without -S: a failed attempt is expected while the app starts, so don't print it.
+    if curl -fs -o /dev/null http://127.0.0.1:3000/readyz; then return 0; fi
     sleep 2
   done
   return 1
