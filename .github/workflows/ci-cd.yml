@@ -103,12 +103,16 @@ jobs:
           INSTANCE_ID: ${{ vars.INSTANCE_ID }}
         run: |
           rel="/opt/notes/releases/${GITHUB_SHA}"
+          # Files are downloaded by name, not with "cp --recursive": a recursive
+          # copy needs s3:ListBucket, and the VM role only has s3:GetObject.
           script=$(cat <<EOF
           set -euo pipefail
           export PATH="\$PATH:/snap/bin"
           command -v aws >/dev/null || snap install aws-cli --classic
           mkdir -p ${rel}
-          aws s3 cp --region ${AWS_REGION} --recursive s3://${BUCKET}/releases/${GITHUB_SHA}/ ${rel}/
+          for f in image.tar.gz docker-compose.prod.yml nginx-site.conf deploy.sh; do
+            aws s3 cp --region ${AWS_REGION} --no-progress s3://${BUCKET}/releases/${GITHUB_SHA}/\$f ${rel}/\$f
+          done
           bash ${rel}/deploy.sh ${GITHUB_SHA} ${AWS_REGION} ${DB_PASSWORD_PARAMETER}
           EOF
           )
