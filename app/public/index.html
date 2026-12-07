@@ -25,11 +25,13 @@
 
   <script>
     // Thin client over the same JSON API that curl uses: /notes
+    // URLs are relative ("notes", not "/notes") so the page also works when
+    // Nginx serves the app under a path prefix, e.g. http://<server>/app/
     const list = document.getElementById('notes');
     const errorBox = document.getElementById('error');
 
     async function load() {
-      const notes = await (await fetch('/notes')).json();
+      const notes = await (await fetch('notes')).json();
       list.replaceChildren(...notes.map(render));
     }
 
@@ -48,7 +50,7 @@
 
       const del = document.createElement('button');
       del.textContent = 'Delete';
-      del.onclick = async () => { await fetch(`/notes/${note.id}`, { method: 'DELETE' }); load(); };
+      del.onclick = async () => { await fetch(`notes/${note.id}`, { method: 'DELETE' }); load(); };
 
       li.append(text, del);
       return li;
@@ -57,7 +59,7 @@
     document.getElementById('new-note').onsubmit = async (e) => {
       e.preventDefault();
       const form = e.target;
-      const res = await fetch('/notes', {
+      const res = await fetch('notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: form.title.value, body: form.body.value }),
