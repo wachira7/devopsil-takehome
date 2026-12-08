@@ -313,7 +313,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_requests_total{job=\"notes-app\", route!~\"/healthz|/readyz\", status=~\"5..\"}[5m])) / sum(rate(http_requests_total{job=\"notes-app\", route!~\"/healthz|/readyz\"}[5m]))",
+          "expr": "(sum(rate(http_requests_total{job=\"notes-app\", route!~\"/healthz|/readyz\", status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total{job=\"notes-app\", route!~\"/healthz|/readyz\"}[5m]))",
           "legendFormat": "5xx ratio"
         }
       ],
@@ -324,7 +324,7 @@
         "overrides": []
       },
       "options": {},
-      "description": "HighErrorRate alert: above 5% for 2 min."
+      "description": "HighErrorRate alert: above 5% for 2 min. Shows 0 when there were no 5xx; blank only when there was no user traffic at all."
     },
     {
       "id": 7,
@@ -545,7 +545,10 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "min": 0,
+          "decimals": 0
+        },
         "overrides": []
       },
       "options": {},
