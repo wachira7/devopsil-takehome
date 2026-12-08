@@ -25,3 +25,7 @@ crash.log
 # Logs
 *.log
 npm-debug.log*
+
+# Task 7: generated on the VM by monitoring.sh (alert address, passwords)
+deploy/monitoring/alertmanager/alertmanager.yml
+deploy/monitoring/secrets/

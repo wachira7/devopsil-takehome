@@ -1,0 +1,67 @@
+# Prometheus configuration (Task 7). Targets are compose service names on
+# the monitoring network, plus the app on the notes network.
+
+global:
+  # 30 s keeps memory and disk use low on a 1 GB VM; alerts work in minutes anyway.
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # The app's own metrics: request counts, status codes, latency, Node.js process.
+  - job_name: notes-app
+    static_configs:
+      - targets: ["app:9464"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  # The monitoring stack watches itself too: these feed the TargetDown alert.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
+
+  # Probes. Prometheus asks blackbox_exporter to fetch each URL and reports
+  # the result as probe_success (1 or 0) and probe_duration_seconds.
+  # The URLs go through Nginx on the host, so a broken Nginx is caught too.
+  - job_name: blackbox-http
+    scrape_interval: 15s # faster than the rest: these drive the critical alerts
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["http://host.docker.internal/app/healthz"]
+        labels:
+          endpoint: healthz # the process answers
+      - targets: ["http://host.docker.internal/app/readyz"]
+        labels:
+          endpoint: readyz # the process answers AND reaches the database
+    relabel_configs:
+      # Pass the URL to the exporter as ?target=..., keep it as the instance
+      # label, and send the scrape itself to the exporter.
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: blackbox-exporter
+    static_configs:
+      - targets: ["blackbox-exporter:9115"]

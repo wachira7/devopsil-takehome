@@ -1,0 +1,139 @@
+# Monitoring stack for the notes app (Task 7). Runs on the EC2 VM next to the
+# app, as its own compose project, so app deploys never restart it.
+# Installed in /opt/monitoring by monitoring.sh, which the pipeline runs over SSM.
+#
+# Nothing here is reachable from the internet: Prometheus, Alertmanager and
+# Grafana are published on 127.0.0.1 only (open them through an SSH tunnel),
+# and the exporters are not published at all. Docker-published ports bypass
+# ufw, so binding to 127.0.0.1 is what keeps them private, not the firewall.
+#
+# Memory: the VM has 1 GB. Each service has a memory cap so one misbehaving
+# container cannot starve the app; the caps are ceilings, not reservations.
+name: monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # 7 days is enough to look back over an incident; the size cap protects
+      # the 20 GB disk whichever limit is hit first.
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      # A directory, not single files: monitoring.sh replaces the files on each
+      # deploy, and a single-file bind mount would keep showing the old one.
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - default
+      - notes # to scrape the app's metrics port (app:9464)
+    mem_limit: 256m
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      # Gmail app password, written by monitoring.sh from SSM Parameter Store.
+      - ./secrets/alertmanager:/run/secrets/alertmanager:ro
+      - alertmanager-data:/alertmanager # silences and notification state
+    ports:
+      - "127.0.0.1:9093:9093"
+    mem_limit: 64m
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Generated on the VM by monitoring.sh. Only used when Grafana creates its
+      # database on first start; later changes to the file have no effect.
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana/admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # No calls home and no bundled plugin downloads: less memory, less traffic.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro # data source + dashboard loader
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - ./secrets/grafana:/run/secrets/grafana:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      # 3000 is taken by the app on the host, so Grafana is on 3001.
+      - "127.0.0.1:3001:3000"
+    mem_limit: 320m # measured ~190 MB after start-up, ~225 MB during first start
+
+  # Host metrics: CPU, memory, swap, disk, load.
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      # Report real disks only, not Docker's overlay mounts or snap images.
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|var/lib/docker/.+|snap/.+)($|/)
+    # The host's process table, so process and CPU figures are the host's.
+    # Not network_mode: host, which would put port 9100 on the VM's public
+    # interface; the cost is that network counters are the container's own.
+    pid: host
+    volumes:
+      - /:/host:ro,rslave # the host filesystem, read-only, for disk usage
+    mem_limit: 64m
+
+  # Per-container metrics: CPU, memory, start time (restarts).
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    restart: unless-stopped
+    command:
+      - --docker_only=true # skip system services, only Docker containers
+      - --housekeeping_interval=30s # match the scrape interval; default 1 s costs CPU
+      - --store_container_labels=false # don't copy every Docker label into a metric label
+      - --enable_metrics=cpu,memory,oom_event
+    volumes:
+      - /sys:/sys:ro # cgroup files: where per-container CPU and memory come from
+      - /var/lib/docker:/var/lib/docker:ro # container metadata
+      # The Docker API, to turn container IDs into names, and containerd's,
+      # which cAdvisor's Docker support also needs since Docker 29 (without it
+      # cAdvisor sees no containers at all). Read-only does NOT limit what can
+      # be done through a socket: anyone controlling this container could
+      # control Docker, i.e. root on the VM. Accepted because cAdvisor
+      # publishes no port and is only reached by Prometheus.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+    devices:
+      - /dev/kmsg # kernel log, to count out-of-memory kills
+    mem_limit: 128m
+
+  # Checks the app from outside the container, through Nginx, like a user.
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.30.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+    volumes:
+      - ./blackbox:/etc/blackbox:ro
+    extra_hosts:
+      # Resolves to the host, where Nginx listens on port 80.
+      - "host.docker.internal:host-gateway"
+    mem_limit: 64m
+
+networks:
+  default: {}
+  notes:
+    name: notes_default # created by the app's compose project (name: notes)
+    external: true
+
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:

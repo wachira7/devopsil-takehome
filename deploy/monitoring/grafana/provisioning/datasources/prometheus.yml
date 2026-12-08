@@ -1,0 +1,11 @@
+# Grafana reads this at startup and creates the Prometheus data source, so
+# nothing has to be clicked together by hand after a rebuild.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus # the dashboard refers to the data source by this id
+    type: prometheus
+    access: proxy # Grafana's server queries Prometheus, not the browser
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

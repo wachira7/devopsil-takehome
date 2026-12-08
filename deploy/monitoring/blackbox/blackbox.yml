@@ -1,0 +1,10 @@
+# blackbox_exporter modules (Task 7). Prometheus picks one per probe job.
+modules:
+  http_2xx:
+    prober: http
+    timeout: 5s # less than the 15 s probe interval, so probes never overlap
+    http:
+      # Any 2xx counts as success (the default). /readyz returns 503 when the
+      # database is unreachable, so that probe fails then.
+      preferred_ip_protocol: ip4
+      no_follow_redirects: true # a redirect here would be a misconfiguration, not success

@@ -1,0 +1,127 @@
+# Alert rules (Task 7). Signals and thresholds were chosen first (see
+# docs/task7-monitoring.md); this file implements them.
+#
+# severity: critical = users are affected now; warning = act soon, before they are.
+# "for" = how long the condition must hold before the alert fires, so a single
+# bad scrape or a short spike does not wake anyone.
+# Each alert links to its section of the incident response procedures.
+
+groups:
+  - name: availability
+    rules:
+      - alert: AppDown
+        expr: probe_success{job="blackbox-http", endpoint="healthz"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Notes app is not answering through Nginx
+          description: "{{ $labels.instance }} has failed every probe for over 1 minute. Users get errors."
+          runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#appdown
+
+      - alert: AppNotReady
+        # The process answers but cannot reach Postgres: /readyz returns 503.
+        expr: probe_success{job="blackbox-http", endpoint="readyz"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Notes app cannot reach its database
+          description: "{{ $labels.instance }} has failed for over 2 minutes. Reads and writes of notes fail."
+          runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#appnotready
+
+      - alert: TargetDown
+        # A scrape target stopped answering: part of the monitoring is blind.
+        expr: up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.job }}"
+          description: "{{ $labels.instance }} ({{ $labels.job }}) has been down for 5 minutes. Its alerts cannot fire while it is down."
+          runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#targetdown
+
+  - name: app-requests
+    rules:
+      # The health endpoints are left out of both rules below: they are
+      # probe traffic, not user traffic, and /readyz returning 503 is already
+      # covered by AppNotReady. With no user traffic the ratio has no data,
+      # so the alert stays quiet instead of firing on 0/0.
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="notes-app", route!~"/healthz|/readyz", status=~"5.."}[5m]))
+            /
+          sum(rate(http_requests_total{job="notes-app", route!~"/healthz|/readyz"}[5m]))
+            > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5% of requests are failing with 5xx
+          description: "{{ $value | humanizePercentage }} of requests returned 5xx over the last 5 minutes."
+          runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#higherrorrate
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="notes-app", route!~"/healthz|/readyz"}[5m]))
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Slowest 5% of requests take over 1 second
+          description: "p95 latency is {{ $value | humanizeDuration }}."
+          runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#highlatency
+
+  - name: host
+    rules:
+      - alert: DiskSpaceLow
+        # Each deploy loads a new image (old ones are pruned after 3), and logs grow.
+        expr: |
+          node_filesystem_avail_bytes{job="node", mountpoint="/"}
+            / node_filesystem_size_bytes{job="node", mountpoint="/"} < 0.15
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Root disk has less than 15% free
+          description: "{{ $value | humanizePercentage }} of the root disk is free."
+          runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#diskspacelow
+
+      - alert: MemoryLow
+        # MemAvailable counts memory the kernel can free (page cache), so this
+        # is real pressure, not just "free" being low. 1 GB VM.
+        expr: node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"} < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Less than 10% of memory is available
+          description: "{{ $value | humanizePercentage }} of memory is available; swap use and OOM kills are next."
+          runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#memorylow
+
+      - alert: HighCPU
+        # t3 instances earn CPU credits; sustained high CPU spends them, and
+        # once they run out the VM is throttled to its 10% baseline.
+        expr: 1 - avg(rate(node_cpu_seconds_total{job="node", mode="idle"}[5m])) > 0.90
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: CPU above 90% for 15 minutes
+          description: "CPU use is {{ $value | humanizePercentage }}. Check for a runaway process before credits run out."
+          runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#highcpu
+
+  - name: containers
+    rules:
+      - alert: ContainerRestarting
+        # Each restart gives the container a new start time; more than 2 in
+        # 15 minutes is a crash loop, which "restart: unless-stopped" hides.
+        expr: changes(container_start_time_seconds{job="cadvisor", name!=""}[15m]) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} is restarting repeatedly"
+          description: "{{ $labels.name }} restarted {{ $value }} times in 15 minutes."
+          runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#containerrestarting

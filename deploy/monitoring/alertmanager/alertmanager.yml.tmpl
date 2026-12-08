@@ -1,0 +1,37 @@
+# Alertmanager configuration (Task 7): groups alerts and emails them.
+#
+# This is a template. monitoring.sh replaces __ALERT_EMAIL__ with the address
+# from SSM Parameter Store (so it is not in this public repo) and writes
+# alertmanager.yml next to it. The SMTP password is never in this file: it is
+# read from a root-and-alertmanager-only file that monitoring.sh writes.
+
+global:
+  # Gmail: port 587 with STARTTLS; the password is a Gmail app password.
+  smtp_smarthost: smtp.gmail.com:587
+  smtp_from: __ALERT_EMAIL__
+  smtp_auth_username: __ALERT_EMAIL__
+  smtp_auth_password_file: /run/secrets/alertmanager/smtp_password
+  smtp_require_tls: true
+
+route:
+  receiver: email
+  group_by: [alertname]
+  group_wait: 30s # collect alerts that start together into one email
+  group_interval: 5m # wait this long before emailing about new alerts in a group
+  repeat_interval: 4h # remind about a still-firing warning every 4 hours
+  routes:
+    - matchers: [severity="critical"]
+      receiver: email
+      repeat_interval: 1h # users are affected: remind more often
+
+receivers:
+  - name: email
+    email_configs:
+      - to: __ALERT_EMAIL__
+        send_resolved: true # also email when the problem is gone
+
+inhibit_rules:
+  # When the app is down, its readiness, errors and latency are symptoms of
+  # the same problem: send one alert, not four.
+  - source_matchers: [alertname="AppDown"]
+    target_matchers: [alertname=~"AppNotReady|HighErrorRate|HighLatency"]
