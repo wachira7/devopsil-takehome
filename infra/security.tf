@@ -47,3 +47,18 @@ resource "aws_vpc_security_group_egress_rule" "https_out" {
   to_port           = 443
   cidr_ipv4         = "0.0.0.0/0"
 }
+
+# Task 7: Alertmanager sends alert emails through smtp.gmail.com on port 587
+# (mail submission, upgraded to TLS with STARTTLS). Any address, because
+# Gmail's mail servers sit behind many changing IPs. Outbound only: nothing
+# new can connect in, and a mail server on 587 still requires a login.
+# Chosen over publishing to SNS, which would need the metadata hop limit
+# raised to 2 and so hand the VM's IAM role to every container.
+resource "aws_vpc_security_group_egress_rule" "smtp_submission_out" {
+  security_group_id = aws_security_group.web.id
+  description       = "SMTP submission out (Alertmanager to smtp.gmail.com)"
+  ip_protocol       = "tcp"
+  from_port         = 587
+  to_port           = 587
+  cidr_ipv4         = "0.0.0.0/0"
+}
