@@ -162,13 +162,17 @@ The CloudWatch alarm, which works even if the VM is dead, forced into ALARM as a
   failures.
 
 ## Approach
-
-<!-- In my own words. -->
+- Before any monitoring configs were drafted, I decided what signals to track: external availability probes for /healthz and /readyz via Blackbox Exporter, request rates and latency from a prom-client /metrics endpoint inside the app, host resources via node_exporter, and container health via cAdvisor.
+- To keep the monitoring stack private without setting up TLS for internal dashboards, I bound Prometheus, Alertmanager, and Grafana strictly to 127.0.0.1 so they are only reachable over an SSH tunnel, and kept the app's /metrics port internal so it is not exposed through Nginx.
+- For alerting, I set up email delivery through Alertmanager using a Gmail SMTP app password stored in SSM Parameter Store, with inhibit rules so a single app outage only sends one alert email instead of flooding my inbox. Because Prometheus running on the VM cannot alert if the whole server goes down, I also added a CloudWatch EC2 status-check alarm wired to an SNS email topic, all within the AWS free tier.
+- Rather than deploying monitoring by hand, I integrated it into the GitHub Actions pipeline with promtool and amtool config validation checks before deploying via SSM.
 
 ## Challenges
-
-<!-- In my own words. -->
+- The first monitoring deployment failed in CI, and the pipeline log was cut off because docker pull output filled SSM's 24,000-character limit and hid the real error. Checking the VM directly showed Prometheus had exited with code 129 (SIGHUP) because monitoring.sh sent a reload signal right after container creation before Prometheus had registered its signal handler; switching to docker compose restart and adding --quiet-pull fixed both the crash and the log truncation.
+- During my first live outage test (docker stop notes-app-1), AppDown fired on time and inhibited AppNotReady, but no email arrived. AI initially claimed that having no send errors in the log meant Gmail had accepted the email, but checking Alertmanager's own failure metrics showed two failed notification attempts. Digging into the Alertmanager logs, testing port connectivity from the VM, and checking the secret file revealed two causes: the security group egress rules from Task 3 only allowed ports 80 and 443 (blocking outbound SMTP on port 587), and the snap aws CLI wrote an empty 0-byte password file when stdout was redirected directly to disk even though it exited with code 0.
+- Fixing the password extraction to read into a variable first with an empty-check, opening outbound TCP 587 rather than raising the IMDS hop limit for SNS (which would have exposed the VM's IAM role to every container), and adding TargetDown{job=notes-app} to the AppDown inhibit rule resolved all three gaps. A second outage test confirmed the full cycle from firing alert to Gmail delivery and recovery notice.
 
 ## AI use
-
-<!-- In my own words. -->
+- AI (Claude Code) drafted the monitoring stack configs (deploy/monitoring/), the /metrics instrumentation in app/src/metrics.js, the CloudWatch and SNS Terraform resources in infra/alerting.tf, and the CI config validation job, and verified the CloudWatch alarm transition after apply.
+- Several AI errors and gaps were caught during local testing and live outage runs, including Express 5 resetting req.baseUrl on route labels, cAdvisor needing /run/containerd/containerd.sock mounted on Docker 29, Grafana reaching about 225 MB of its initial 256 MB memory cap on first start (which AI raised to 320 MB for headroom), SIGHUP killing Prometheus on initial startup, a weak target check in monitoring.sh that would have passed on an empty target list, and the blocked port 587 egress, empty snap CLI redirect, and false claim that Gmail had accepted the email during the first outage test.
+- I decided on the monitoring targets, SSH-tunnel-only access, Gmail SMTP alerting, and the port 587 security group fix, created the Gmail app password and SSM SecureString parameter myself, applied the Terraform changes, and ran the live outage and recovery tests on the VM.
