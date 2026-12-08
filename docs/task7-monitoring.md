@@ -135,6 +135,11 @@ The alert email, and the resolved email after the app was started again:
 
 ![Resolved email](screenshots/task7-email-resolved.png)
 
+The CloudWatch alarm, which works even if the VM is dead, forced into ALARM as a test
+(reason "Manual test of the alert path"); it returned to OK at the next check 31 s later:
+
+![CloudWatch alarm email](screenshots/task7-cloudwatch-alarm-email.png)
+
 ## Known limits
 
 - **Monitoring runs on the VM it monitors.** It shares the 1 GB of memory, and if the VM dies
