@@ -32,7 +32,13 @@ install -d -m 0700 -o "$ALERTMANAGER_UID" -g "$ALERTMANAGER_UID" "$MON_DIR/secre
 install -d -m 0700 -o "$GRAFANA_UID" -g 0 "$MON_DIR/secrets/grafana"
 
 log "writing the SMTP password from $SMTP_PARAM"
-(umask 077; get_param "$SMTP_PARAM" > "$MON_DIR/secrets/alertmanager/smtp_password")
+# Read into a variable first: on this VM the aws CLI (a snap) writes NOTHING
+# when its output is redirected straight into a file, and still exits 0.
+# Command substitution, as in deploy.sh, works.
+smtp_password="$(get_param "$SMTP_PARAM")"
+[ -n "$smtp_password" ] || { log "SMTP password parameter came back empty"; exit 1; }
+(umask 077; printf '%s' "$smtp_password" > "$MON_DIR/secrets/alertmanager/smtp_password")
+unset smtp_password
 chown "$ALERTMANAGER_UID:$ALERTMANAGER_UID" "$MON_DIR/secrets/alertmanager/smtp_password"
 
 # Grafana admin password: made once on the VM and never sent anywhere.
@@ -46,6 +52,7 @@ fi
 # --- Alertmanager config ------------------------------------------------------
 # The alert address is kept out of the public repo: fill it in from SSM.
 email="$(get_param "$EMAIL_PARAM")"
+[ -n "$email" ] || { log "alert email parameter came back empty"; exit 1; }
 sed "s|__ALERT_EMAIL__|$email|g" "$MON_DIR/alertmanager/alertmanager.yml.tmpl" \
   > "$MON_DIR/alertmanager/alertmanager.yml"
 
