@@ -1,6 +1,7 @@
 # CI/CD for the notes app.
 #   Every push and pull request:  test
 #   Pushes to main only:          test -> build (image to S3) -> deploy (SSM Run Command on EC2)
+#                                 -> monitoring stack (Task 7), after the app
 #
 # No AWS keys are stored in GitHub. The build and deploy jobs get temporary
 # credentials through OIDC (see infra/ci.tf); the role only trusts the main
@@ -28,6 +29,8 @@ permissions:
 env:
   AWS_REGION: us-east-1
   DB_PASSWORD_PARAMETER: /devopsil/db_password
+  SMTP_PASSWORD_PARAMETER: /devopsil/alertmanager/smtp_password
+  ALERT_EMAIL_PARAMETER: /devopsil/alertmanager/email
 
 jobs:
   test:
@@ -47,8 +50,34 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # Task 7: check the monitoring config with the tools from the same images
+  # that run it, so a broken rule or config fails here, not on the server.
+  monitoring-config:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/monitoring
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prometheus config and alert rules
+        run: |
+          image=$(docker compose config --images | grep prom/prometheus)
+          docker run --rm -v "$PWD/prometheus:/etc/prometheus:ro" --entrypoint promtool \
+            "$image" check config /etc/prometheus/prometheus.yml
+      - name: Alertmanager config
+        run: |
+          image=$(docker compose config --images | grep prom/alertmanager)
+          mkdir -p /tmp/am
+          sed 's|__ALERT_EMAIL__|alerts@example.com|g' alertmanager/alertmanager.yml.tmpl > /tmp/am/alertmanager.yml
+          docker run --rm -v /tmp/am:/etc/alertmanager:ro --entrypoint amtool \
+            "$image" check-config /etc/alertmanager/alertmanager.yml
+      - name: Compose file and dashboard JSON
+        run: |
+          docker compose config -q
+          jq empty grafana/dashboards/*.json
+
   build:
-    needs: test
+    needs: [test, monitoring-config]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -77,6 +106,9 @@ jobs:
           aws s3 cp deploy/docker-compose.prod.yml "$dest/docker-compose.prod.yml"
           aws s3 cp deploy/nginx-site.conf "$dest/nginx-site.conf"
           aws s3 cp deploy/deploy.sh "$dest/deploy.sh"
+          # Task 7: the monitoring stack's files, as one archive.
+          tar -czf monitoring.tar.gz -C deploy/monitoring .
+          aws s3 cp monitoring.tar.gz "$dest/monitoring.tar.gz"
 
   deploy:
     needs: build
@@ -88,24 +120,25 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      BUCKET: ${{ vars.ARTIFACTS_BUCKET }}
+      INSTANCE_ID: ${{ vars.INSTANCE_ID }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (for .github/scripts)
+
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # SSM Run Command: the SSM agent on the VM keeps an outbound HTTPS
-      # connection to AWS and runs the commands we send. No inbound port is
-      # opened, and SSH stays restricted to the operator's IP.
+      # The script below runs on the VM; ssm-run.sh sends it through SSM Run
+      # Command and waits for the result. \$ is expanded on the VM, not here.
       - name: Deploy on EC2 through SSM
-        env:
-          BUCKET: ${{ vars.ARTIFACTS_BUCKET }}
-          INSTANCE_ID: ${{ vars.INSTANCE_ID }}
         run: |
           rel="/opt/notes/releases/${GITHUB_SHA}"
           # Files are downloaded by name, not with "cp --recursive": a recursive
           # copy needs s3:ListBucket, and the VM role only has s3:GetObject.
-          script=$(cat <<EOF
+          .github/scripts/ssm-run.sh "deploy ${GITHUB_SHA::7}" <<EOF
           set -euo pipefail
           export PATH="\$PATH:/snap/bin"
           command -v aws >/dev/null || snap install aws-cli --classic
@@ -115,34 +148,6 @@ jobs:
           done
           bash ${rel}/deploy.sh ${GITHUB_SHA} ${AWS_REGION} ${DB_PASSWORD_PARAMETER}
           EOF
-          )
-          # The script runs under bash (set -o pipefail is not available in sh).
-          params=$(jq -n --arg s "$script" '{commands: ["bash -c \($s | @sh)"], executionTimeout: ["600"]}')
-
-          command_id=$(aws ssm send-command \
-            --instance-ids "$INSTANCE_ID" \
-            --document-name AWS-RunShellScript \
-            --comment "deploy ${GITHUB_SHA::7}" \
-            --parameters "$params" \
-            --query Command.CommandId --output text)
-          echo "SSM command: $command_id"
-
-          # Poll until the command finishes (up to 10 minutes).
-          for _ in $(seq 1 120); do
-            sleep 5
-            status=$(aws ssm get-command-invocation --command-id "$command_id" \
-              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
-            case "$status" in Pending|InProgress|Delayed) continue ;; *) break ;; esac
-          done
-
-          echo "----- output from the VM -----"
-          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
-            --query StandardOutputContent --output text
-          echo "----- errors from the VM -----"
-          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
-            --query StandardErrorContent --output text
-          echo "status: $status"
-          test "$status" = "Success"
 
       # Check from outside, through Nginx and the security group, the way a user reaches it.
       - name: Smoke test
@@ -152,3 +157,20 @@ jobs:
           echo
           curl -fsS "$base/readyz"
           echo
+
+      # Task 7. After the app (and its smoke test), so a monitoring problem
+      # never blocks or rolls back an app release; it still fails the run.
+      # Unpacked in place, not into a fresh directory: the containers mount
+      # these directories, and a replaced directory would leave them looking
+      # at the old, deleted one.
+      - name: Deploy monitoring through SSM
+        run: |
+          rel="/opt/notes/releases/${GITHUB_SHA}"
+          .github/scripts/ssm-run.sh "monitoring ${GITHUB_SHA::7}" <<EOF
+          set -euo pipefail
+          export PATH="\$PATH:/snap/bin"
+          mkdir -p ${rel} /opt/monitoring
+          aws s3 cp --region ${AWS_REGION} --no-progress s3://${BUCKET}/releases/${GITHUB_SHA}/monitoring.tar.gz ${rel}/monitoring.tar.gz
+          tar -xzf ${rel}/monitoring.tar.gz --no-same-owner -C /opt/monitoring
+          bash /opt/monitoring/monitoring.sh ${AWS_REGION} ${SMTP_PASSWORD_PARAMETER} ${ALERT_EMAIL_PARAMETER}
+          EOF
