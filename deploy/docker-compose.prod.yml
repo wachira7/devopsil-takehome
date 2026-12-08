@@ -36,6 +36,9 @@ services:
       # Localhost only: Nginx on the host is the public entry point (port 80).
       # Docker-published ports bypass ufw, so binding to 127.0.0.1 matters.
       - "127.0.0.1:3000:3000"
+      # Metrics port 9464 is deliberately NOT published: Prometheus reaches it
+      # as app:9464 over this project's network (notes_default), which the
+      # monitoring stack joins. Not on the host, not through Nginx.
     depends_on:
       db:
         condition: service_healthy

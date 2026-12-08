@@ -24,7 +24,9 @@ COPY public ./public
 # The official image ships a non-root "node" user (uid 1000); run as that.
 USER node
 
-EXPOSE 3000
+# 3000: the app. 9464: Prometheus metrics, for the internal Docker network only
+# (EXPOSE documents ports; it does not publish them).
+EXPOSE 3000 9464
 
 # Docker marks the container unhealthy if /healthz stops answering.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

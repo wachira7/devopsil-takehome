@@ -67,3 +67,40 @@ test('GET / serves the HTML frontend', async () => {
   assert.equal(res.status, 200);
   assert.match(res.headers['content-type'], /text\/html/);
 });
+
+test('metrics label requests by route pattern, not raw URL', async () => {
+  const { createMetrics } = require('../src/metrics');
+  const metrics = createMetrics();
+  const app = createApp(fakePool({ rows: [], rowCount: 0 }), { metrics });
+  await request(app).get('/notes/42');
+  await request(app).get('/no-such-page');
+  const text = await metrics.registry.metrics();
+  assert.match(text, /http_requests_total\{method="GET",route="\/notes\/:id",status="404"\} 1/);
+  assert.match(text, /http_requests_total\{method="GET",route="other",status="404"\} 1/);
+  assert.doesNotMatch(text, /route="\/notes\/42"/);
+});
+
+test('metrics count 5xx responses', async () => {
+  const { createMetrics } = require('../src/metrics');
+  const metrics = createMetrics();
+  const app = createApp(fakePool(undefined, { fail: true }), { metrics });
+  await request(app).get('/notes');
+  const text = await metrics.registry.metrics();
+  assert.match(text, /http_requests_total\{method="GET",route="\/notes",status="500"\} 1/);
+});
+
+test('metrics server serves /metrics and nothing else', async () => {
+  const { createMetrics } = require('../src/metrics');
+  const metrics = createMetrics();
+  const server = metrics.listen(0); // port 0: any free port
+  await new Promise((resolve) => server.once('listening', resolve));
+  try {
+    const ok = await request(server).get('/metrics');
+    assert.equal(ok.status, 200);
+    assert.match(ok.text, /process_resident_memory_bytes/);
+    const other = await request(server).get('/notes');
+    assert.equal(other.status, 404);
+  } finally {
+    server.close();
+  }
+});

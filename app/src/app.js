@@ -3,9 +3,11 @@ const express = require('express');
 const { notesRouter } = require('./routes/notes');
 
 // The pool is passed in rather than created here, so tests can supply a fake one.
-function createApp(pool) {
+// metrics (optional) is created by createMetrics() in metrics.js.
+function createApp(pool, { metrics } = {}) {
   const app = express();
   app.disable('x-powered-by'); // don't advertise the framework in response headers
+  if (metrics) app.use(metrics.middleware); // first, so it times every request
   app.use(express.json({ limit: '100kb' }));
 
   // Serves public/index.html at "/": a static page that calls the JSON API.
@@ -24,7 +26,14 @@ function createApp(pool) {
     }
   });
 
-  app.use('/notes', notesRouter(pool));
+  // Express resets req.baseUrl once a request leaves a router, so by the time
+  // the metrics middleware labels the finished request it has lost "/notes".
+  // Record the mount path here, while it is still known.
+  const recordMountPath = (req, res, next) => {
+    res.locals.mountPath = req.baseUrl;
+    next();
+  };
+  app.use('/notes', recordMountPath, notesRouter(pool));
 
   app.use((_req, res) => res.status(404).json({ error: 'not found' }));
 
