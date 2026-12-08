@@ -51,6 +51,7 @@ resource "aws_iam_role_policy" "files_read" {
 #   - Read the one database password parameter (a SecureString encrypted with
 #     the AWS-managed aws/ssm key, whose key policy already allows decryption
 #     through SSM for principals in this account).
+#   - Task 7: read the two alerting parameters (SMTP password, alert address).
 data "aws_iam_policy_document" "deploy_target" {
   statement {
     sid = "SsmAgent"
@@ -80,6 +81,17 @@ data "aws_iam_policy_document" "deploy_target" {
     sid       = "ReadDbPassword"
     actions   = ["ssm:GetParameter"]
     resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${var.db_password_parameter}"]
+  }
+
+  # Task 7: what Alertmanager needs to send email. Named one by one, not
+  # /devopsil/*, so the VM cannot read any other parameter.
+  statement {
+    sid     = "ReadAlertingParameters"
+    actions = ["ssm:GetParameter"]
+    resources = [
+      "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${var.smtp_password_parameter}",
+      aws_ssm_parameter.alert_email.arn,
+    ]
   }
 }
 

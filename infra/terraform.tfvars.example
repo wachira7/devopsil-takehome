@@ -2,6 +2,10 @@
 # Find your public IP with: curl -s https://checkip.amazonaws.com
 ssh_allowed_cidr = "203.0.113.10/32"
 
+# Task 7: receives alert emails (CloudWatch via SNS, and Alertmanager).
+# Alertmanager also sends from this Gmail account, using an app password.
+alert_email = "you@gmail.com"
+
 # Optional overrides
 # region          = "us-east-1"
 # aws_profile     = "devopsil"

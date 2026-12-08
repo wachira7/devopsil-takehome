@@ -66,3 +66,25 @@ variable "db_password_parameter" {
   type        = string
   default     = "/devopsil/db_password"
 }
+
+variable "alert_email" {
+  description = "Address that receives alert emails from CloudWatch (SNS) and Alertmanager. Also the Gmail account Alertmanager sends from."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
+    error_message = "alert_email must be an email address."
+  }
+}
+
+variable "alert_email_parameter" {
+  description = "Name of the SSM String parameter holding the alert address (created by Terraform from alert_email)"
+  type        = string
+  default     = "/devopsil/alertmanager/email"
+}
+
+variable "smtp_password_parameter" {
+  description = "Name of the SSM SecureString parameter holding the Gmail app password for Alertmanager (created by hand, never in Terraform state)"
+  type        = string
+  default     = "/devopsil/alertmanager/smtp_password"
+}
