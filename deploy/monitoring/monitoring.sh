@@ -51,12 +51,18 @@ sed "s|__ALERT_EMAIL__|$email|g" "$MON_DIR/alertmanager/alertmanager.yml.tmpl" \
 
 # --- Start / update -----------------------------------------------------------
 log "starting the stack"
-"${COMPOSE[@]}" up -d --remove-orphans
+# --quiet-pull: image download progress would fill SSM's 24,000-character
+# output limit and hide any real error.
+"${COMPOSE[@]}" up -d --remove-orphans --quiet-pull
 
 # Config files are bind-mounted directories, so compose cannot see that they
-# changed and will not restart anything. SIGHUP makes these three reload
-# their config in place (Grafana polls its dashboard folder by itself).
-"${COMPOSE[@]}" kill -s SIGHUP prometheus alertmanager blackbox-exporter >/dev/null
+# changed and will not restart anything; restart the three that read them
+# (Grafana polls its dashboard folder by itself). A restart, not SIGHUP:
+# SIGHUP kills a process that has not yet set up its handler, which is what
+# happened to a just-created Prometheus on the first deploy (exit code 129).
+# Costs a few seconds of monitoring per deploy; Prometheus keeps its data
+# and restores pending alert timers on start.
+"${COMPOSE[@]}" restart prometheus alertmanager blackbox-exporter
 
 # Wait for Prometheus to be ready, then check every target is being scraped.
 log "waiting up to 60 s for Prometheus"
