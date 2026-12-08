@@ -33,7 +33,7 @@
 | HighLatency | app `http_request_duration_seconds` | p95 over 1 s for 10 min | warning |
 | DiskSpaceLow | node_exporter | root disk under 15% free for 5 min | warning |
 | MemoryLow | node_exporter | under 10% of memory available for 10 min | warning |
-| HighCPU | node_exporter | CPU over 90% for 15 min (t3 credits run out) | warning |
+| HighCPU | node_exporter | CPU over 90% for 15 min (t3 credits run out, then extra CPU is billed: the VM uses "unlimited" credit mode) | warning |
 | ContainerRestarting | cAdvisor `container_start_time_seconds` | more than 2 restarts in 15 min | warning |
 | TargetDown | Prometheus `up` | a scrape target down for 5 min (monitoring partly blind) | warning |
 | VM status check (CloudWatch) | `AWS/EC2 StatusCheckFailed` | failing, or no data, for 2 min | — |

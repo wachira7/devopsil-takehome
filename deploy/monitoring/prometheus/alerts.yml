@@ -102,15 +102,16 @@ groups:
           runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#memorylow
 
       - alert: HighCPU
-        # t3 instances earn CPU credits; sustained high CPU spends them, and
-        # once they run out the VM is throttled to its 10% baseline.
+        # t3 instances earn CPU credits at a 10% baseline. This VM uses AWS's
+        # default "unlimited" credit mode: when credits run out it is NOT
+        # throttled, AWS bills the extra CPU instead (outside the free tier).
         expr: 1 - avg(rate(node_cpu_seconds_total{job="node", mode="idle"}[5m])) > 0.90
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: CPU above 90% for 15 minutes
-          description: "CPU use is {{ $value | humanizePercentage }}. Check for a runaway process before credits run out."
+          description: "CPU use is {{ $value | humanizePercentage }}. Check for a runaway process: once credits run out, extra CPU is billed."
           runbook: https://github.com/wachira7/devopsil-takehome/blob/main/docs/incident-response.md#highcpu
 
   - name: containers
