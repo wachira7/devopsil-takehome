@@ -35,3 +35,9 @@ inhibit_rules:
   # the same problem: send one alert, not four.
   - source_matchers: [alertname="AppDown"]
     target_matchers: [alertname=~"AppNotReady|HighErrorRate|HighLatency"]
+  # A stopped app also stops answering Prometheus's scrapes of its metrics
+  # port, so TargetDown for the app fires 5 minutes in. Same outage. Only
+  # job="notes-app": TargetDown for any other job is a separate problem.
+  # (Both matchers must hold.)
+  - source_matchers: [alertname="AppDown"]
+    target_matchers: [alertname="TargetDown", job="notes-app"]
