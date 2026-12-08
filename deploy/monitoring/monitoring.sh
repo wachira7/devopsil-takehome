@@ -74,9 +74,12 @@ curl -fs -o /dev/null http://127.0.0.1:9090/-/ready || { log "Prometheus is NOT 
 
 # A target's first scrape can take up to one interval (30 s), so allow 45 s.
 log "checking scrape targets"
+# Requires at least one target: just after a restart the list can be empty,
+# and an empty list has no unhealthy targets in it.
 for _ in $(seq 1 15); do
-  down="$(curl -fs http://127.0.0.1:9090/api/v1/targets \
-    | jq -r '.data.activeTargets[] | select(.health != "up") | "\(.labels.job) \(.health) \(.lastError)"')"
+  targets="$(curl -fs http://127.0.0.1:9090/api/v1/targets || echo '{}')"
+  down="$(jq -r '.data.activeTargets // [] | if length == 0 then "no targets discovered yet"
+    else .[] | select(.health != "up") | "\(.labels.job) \(.health) \(.lastError)" end' <<<"$targets")"
   [ -z "$down" ] && break
   sleep 3
 done
