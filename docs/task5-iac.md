@@ -3,20 +3,21 @@
 ## Resources
 
 All in [infra/](../infra/). Task 5 itself is 13 resources (network, security, compute). The
-same configuration later grew to 33, adding the storage for [Task 4](task4-storage.md) and the
-pipeline access for [Task 6](task6-cicd.md):
+same configuration later grew to 38, adding the storage for [Task 4](task4-storage.md), the
+pipeline access for [Task 6](task6-cicd.md) and the alerting for [Task 7](task7-monitoring.md):
 
 | File | Resources | Task |
 |---|---|---|
 | [versions.tf](../infra/versions.tf) | AWS provider `~> 6.0`, default tags on everything | 5 |
-| [variables.tf](../infra/variables.tf) | Inputs; `ssh_allowed_cidr` validated (never `0.0.0.0/0`) | 5, 6 |
+| [variables.tf](../infra/variables.tf) | Inputs; `ssh_allowed_cidr` validated (never `0.0.0.0/0`), `alert_email` validated | 5, 6, 7 |
 | [network.tf](../infra/network.tf) | VPC `10.0.0.0/16`, public subnet `10.0.1.0/24`, internet gateway, route table + association | 5 |
-| [security.tf](../infra/security.tf) | Security group + 2 ingress / 2 egress rules | 5 |
+| [security.tf](../infra/security.tf) | Security group + 2 ingress / 3 egress rules (SMTP submission out added for alert email) | 5, 7 |
 | [compute.tf](../infra/compute.tf) | Key pair, EC2 instance (with instance profile), Elastic IP | 5 |
 | [storage.tf](../infra/storage.tf) | Files bucket + public access block, ownership controls, encryption, versioning, lifecycle, TLS-only policy | 4 |
-| [iam.tf](../infra/iam.tf) | Instance role, instance profile, read-only files policy, deploy-target policy (SSM agent, releases, DB password) | 4, 6 |
+| [iam.tf](../infra/iam.tf) | Instance role, instance profile, read-only files policy, deploy-target policy (SSM agent, releases, DB password, alerting parameters) | 4, 6, 7 |
 | [artifacts.tf](../infra/artifacts.tf) | Artifacts bucket + public access block, ownership controls, encryption, lifecycle, TLS-only policy | 6 |
 | [ci.tf](../infra/ci.tf) | GitHub OIDC provider, deploy role + policy | 6 |
+| [alerting.tf](../infra/alerting.tf) | SNS topic + email subscription, CloudWatch status-check alarm, alert-email SSM parameter | 7 |
 | [outputs.tf](../infra/outputs.tf) | IP, URL, SSH command, instance ID, bucket names, deploy role ARN | 4, 5, 6 |
 
 ## Screenshot
@@ -57,9 +58,9 @@ cd infra
 cp terraform.tfvars.example terraform.tfvars   # set ssh_allowed_cidr
 terraform init                                 # downloads provider (versions locked in .terraform.lock.hcl)
 terraform fmt -check && terraform validate
-terraform plan -out=tfplan                     # review: 33 to add on a fresh account
+terraform plan -out=tfplan                     # review: 38 to add on a fresh account
 terraform apply tfplan
-terraform destroy                              # removes all 33 resources (buckets use force_destroy)
+terraform destroy                              # removes all 38 resources (buckets use force_destroy)
 ```
 
 ## State
